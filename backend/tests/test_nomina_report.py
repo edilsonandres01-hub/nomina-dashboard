@@ -16,6 +16,19 @@ DIA_66 = 0.6667 * (SALARIO / 30)   # 66.670
 DIA_50 = 0.50 * (SALARIO / 30)     # 50.000
 
 
+def _colores(celda) -> str:
+    """Los colores del relleno de una celda, como un solo texto donde buscar.
+
+    Se miran los dos extremos del patrón porque xlsxwriter intercambia frente y
+    fondo cuando el relleno es sólido, y openpyxl lo lee tal como quedó escrito.
+    """
+    relleno = celda.fill
+    return " ".join(
+        str(getattr(getattr(relleno, atributo, None), "rgb", ""))
+        for atributo in ("fgColor", "bgColor", "start_color", "end_color")
+    )
+
+
 class TestLiquidarIncapacidad(unittest.TestCase):
 
     def test_primeros_dos_dias_al_66(self):
@@ -184,6 +197,28 @@ class TestArmarReporte(unittest.TestCase):
         self.assertGreaterEqual(r["salario_devengado"], 0)
         self.assertIn("mas de un mes", r["observaciones"])
 
+    def test_sin_identidad_se_avisa_en_vez_de_salir_en_blanco(self):
+        """El residuo que ni el roster ni el historial pudieron identificar.
+        Antes salia con cedula y salario y tres celdas vacias, sin nada que
+        distinguiera ese caso de un empleado real con datos incompletos."""
+        from app.services.nomina_report import armar_reporte
+        r = armar_reporte([self._fila(nombre_empleado=None, area=None, cargo=None)],
+                          {}, SMLMV)[0]
+        self.assertIn("sin identidad en el roster", r["observaciones"])
+        self.assertIn("Sincronizar Trazalo", r["observaciones"])
+
+    def test_el_aviso_de_identidad_no_toca_las_cifras(self):
+        """Es una anotacion, no un filtro: la fila sigue liquidandose igual."""
+        from app.services.nomina_report import armar_reporte
+        r = armar_reporte([self._fila(nombre_empleado=None)], {}, SMLMV)[0]
+        self.assertAlmostEqual(r["total_a_pagar"], SALARIO, places=2)
+        self.assertAlmostEqual(r["diferencia_vs_salario"], 0.0, places=2)
+
+    def test_con_identidad_completa_no_se_avisa_nada(self):
+        from app.services.nomina_report import armar_reporte
+        r = armar_reporte([self._fila()], {}, SMLMV)[0]
+        self.assertNotIn("sin identidad", r["observaciones"])
+
 
 class TestLibroNomina(unittest.TestCase):
     @classmethod
@@ -224,6 +259,38 @@ class TestLibroNomina(unittest.TestCase):
         constancia = ws.cell(3, 1).value or ""
         self.assertIn("SMLMV 2024", constancia)
         self.assertIn("1,300,000", constancia)
+
+    def test_las_celdas_de_identidad_sin_dato_quedan_resaltadas(self):
+        """Se resalta en vez de escribir un texto: Nombre, Área y Cargo se
+        filtran y se ordenan, y un "SIN DATO" entraría al desplegable del
+        autofiltro como si fuera un área más."""
+        import openpyxl
+        from app.services.nomina_report import armar_reporte
+        from app.services.excel_report import construir_libro_nomina
+        filas = armar_reporte(
+            [dict(cedula="1", nombre_empleado=None, area=None, cargo=None,
+                  salario=SALARIO, valor_extras=0.0, dias_incapacidad=0.0,
+                  dias_no_remunerados=0.0, valor_otros_pagos=0.0)], {}, SMLMV)
+        ws = openpyxl.load_workbook(construir_libro_nomina(filas, "2026-08")).active
+
+        fila_datos = 5   # aviso, período, piso, cabecera, y luego los datos
+        for col in (2, 3, 4):   # Nombre Empleado, Área, Cargo
+            self.assertIn("FFF3CD", _colores(ws.cell(fila_datos, col)),
+                          f"la columna {col} deberia estar resaltada")
+        # La cédula sí tiene dato: no se resalta nada que no falte.
+        self.assertNotIn("FFF3CD", _colores(ws.cell(fila_datos, 1)))
+
+    def test_no_se_resalta_a_quien_si_tiene_identidad(self):
+        import openpyxl
+        from app.services.nomina_report import armar_reporte
+        from app.services.excel_report import construir_libro_nomina
+        filas = armar_reporte(
+            [dict(cedula="1", nombre_empleado="ANA", area="NOMINA", cargo="AUX",
+                  salario=SALARIO, valor_extras=0.0, dias_incapacidad=0.0,
+                  dias_no_remunerados=0.0, valor_otros_pagos=0.0)], {}, SMLMV)
+        ws = openpyxl.load_workbook(construir_libro_nomina(filas, "2026-08")).active
+        for col in (2, 3, 4):
+            self.assertNotIn("FFF3CD", _colores(ws.cell(5, col)))
 
 
 class TestEpisodiosContinuos(unittest.TestCase):

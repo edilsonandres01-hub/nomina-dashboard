@@ -153,6 +153,10 @@ def construir_libro_nomina(filas: List[dict], periodo: Optional[str] = None,
     neg_fmt = workbook.add_format({"num_format": "#,##0.00", "font_color": "#A9373B"})
     tot_lbl = workbook.add_format({"bold": True, "top": 1})
     tot_num = workbook.add_format({"bold": True, "top": 1, "num_format": "#,##0.00"})
+    # Celda de identidad que no se pudo resolver. Se resalta en vez de escribir
+    # un texto: Nombre, Área y Cargo se filtran y se ordenan, y un "SIN DATO"
+    # entraria al desplegable del autofiltro como si fuera un area mas.
+    falta_fmt = workbook.add_format({"bg_color": "#FFF3CD", "border": 1})
 
     # El reporte no reemplaza una liquidacion oficial: conviene que quien lo
     # abra lo lea antes que las cifras.
@@ -197,12 +201,14 @@ def construir_libro_nomina(filas: List[dict], periodo: Optional[str] = None,
                 "dias_incapacidad", "dias_no_remunerados"}
     totales = {k: 0.0 for k in sumables}
 
+    identidad = {"nombre_empleado", "area", "cargo"}
+
     for i, fila in enumerate(filas):
         r = FILA_CAB + 1 + i
         for c, (_, clave, tipo) in enumerate(columnas):
             v = fila.get(clave)
             if v is None or v == "":
-                ws.write_blank(r, c, None)
+                ws.write_blank(r, c, None, falta_fmt if clave in identidad else None)
                 continue
             if tipo == "money":
                 ws.write_number(r, c, float(v), money_fmt)

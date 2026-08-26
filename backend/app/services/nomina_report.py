@@ -138,6 +138,12 @@ def armar_reporte(
 
     Vacaciones y licencias remuneradas NO restan: el empleado sigue cobrando su
     salario esos dias, asi que entran en los dias efectivos.
+
+    Una fila sin `nombre_empleado` se deja pasar con su salario, pero se anota en
+    las observaciones. Es el residuo que ni el roster ni el historial de
+    novedades pudieron identificar: casi siempre significa que falta correr la
+    sincronizacion de Trazalo, y en blanco no habia forma de distinguir ese caso
+    de un empleado real sin datos.
     """
     salida = []
     for fila in filas:
@@ -160,6 +166,8 @@ def armar_reporte(
         total = devengado + liq["valor"] + extras + otros
 
         observaciones = list(liq["observaciones"])
+        if not fila.get("nombre_empleado"):
+            observaciones.insert(0, "sin identidad en el roster: ejecutar Sincronizar Trazalo")
         if salario is None:
             observaciones.insert(0, "sin salario en Trazalo")
         if dias_inc + dias_nr > DIAS_MES:
